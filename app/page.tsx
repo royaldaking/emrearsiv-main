@@ -59,6 +59,8 @@ export default function EmreBoard() {
   const [showActivityPanel, setShowActivityPanel] = useState(false);
   const [showStatsDetail, setShowStatsDetail] = useState(false);
   const [showChatPanel, setShowChatPanel] = useState(false);
+  const [showBypassPanel, setShowBypassPanel] = useState(false);
+  const [showMostPopularPanel, setShowMostPopularPanel] = useState(false);
   const [editingItem, setEditingItem] = useState<ArchiveItem | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editMegaUrl, setEditMegaUrl] = useState("");
@@ -74,8 +76,15 @@ export default function EmreBoard() {
   const [title, setTitle] = useState("");
   const [megaUrl, setMegaUrl] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [isGodMode, setIsGodMode] = useState(false);
+  const [activityVisible, setActivityVisible] = useState(false);
   const [selectedCardFile, setSelectedCardFile] = useState<File | null>(null);
+  const [profiles, setProfiles] = useState<Array<{ user_name: string; is_god_mode: boolean; activity_visible: boolean }>>([]);
   const [loading, setLoading] = useState(false);
+  const [availableAvatars, setAvailableAvatars] = useState<string[]>([]);
+  const [showProfileSettings, setShowProfileSettings] = useState(false);
+  const [newUsername, setNewUsername] = useState("");
+  const [newAvatarUrl, setNewAvatarUrl] = useState("");
   
   const selectedCardImageInputRef = useRef<HTMLInputElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -105,17 +114,83 @@ const [isAdmin, setIsAdmin] = useState(false);
 
   const currentUserName = session?.user?.user_metadata?.display_name || session?.user?.email?.split('@')[0] || "Anonim";
 
+  const updatePermission = async (key: 'is_god_mode' | 'activity_visible', value: boolean) => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(key, 'true');
+    }
+
+    try {
+      const { data: { user }, error: getUserError } = await supabase.auth.getUser();
+      if (getUserError) {
+        console.error('Supabase getUser error:', getUserError);
+      }
+
+      if (user) {
+        const { data: updatedUser, error: updateError } = await supabase.auth.updateUser({
+          data: { [key]: value }
+        });
+        console.log('updateUser result:', { updatedUser, updateError });
+        if (updateError) {
+          console.error('Supabase updateUser error:', updateError);
+        } else {
+          const { error: refreshError } = await supabase.auth.refreshSession();
+          console.log('refreshSession result:', { refreshError });
+          if (refreshError) {
+            console.error('Supabase refreshSession error:', refreshError);
+          }
+        }
+      }
+    } catch (err) {
+      console.error('Permission update failed:', err);
+    }
+
+    window.location.reload();
+  };
+
+  const handlePasswordSubmit = async (password: string) => {
+    if (password === "Emre_2013") {
+      await updatePermission('is_god_mode', true);
+    } else if (password === "aktivitegörme") {
+      await updatePermission('activity_visible', true);
+    } else {
+      alert('Geçersiz şifre');
+    }
+  };
+
   useEffect(() => {
     const getInitialSession = async () => {
       const { data: { session } } = await auth.getSession();
       setSession(session);
-      if (session) fetchAllData();
+
+      if (typeof window !== 'undefined') {
+        setIsGodMode(localStorage.getItem('is_god_mode') === 'true');
+        setActivityVisible(localStorage.getItem('activity_visible') === 'true');
+        setIsAdmin(localStorage.getItem('is_god_mode') === 'true');
+      }
+
+      if (session) {
+        fetchAllData();
+        const metadata = session.user?.user_metadata || {};
+        const isGod = metadata.is_god_mode === true || metadata.is_god_mode === 'true';
+        const isVisible = metadata.activity_visible === true || metadata.activity_visible === 'true';
+        setIsGodMode(isGod);
+        setActivityVisible(isVisible || isGod);
+        setIsAdmin(isGod);
+      }
     };
     getInitialSession();
 
     const { data: authListener } = auth.onAuthStateChange((_event: any, session: any) => {
       setSession(session);
-      if (session) fetchAllData();
+      if (session) {
+        fetchAllData();
+        const metadata = session.user?.user_metadata || {};
+        const isGod = metadata.is_god_mode === true || metadata.is_god_mode === 'true';
+        const isVisible = metadata.activity_visible === true || metadata.activity_visible === 'true';
+        setIsGodMode(isGod);
+        setActivityVisible(isVisible || isGod);
+        setIsAdmin(isGod);
+      }
     });
 
     const savedProfiles = localStorage.getItem("emre_board_profiles");
@@ -138,6 +213,11 @@ const savedFriends = localStorage.getItem("emre_board_friends");
     if (savedComments) {
       setCardComments(JSON.parse(savedComments));
     }
+  }, []);
+
+  // Fetch avatars on mount
+  useEffect(() => {
+    fetchAvatars();
   }, []);
 
   useEffect(() => {
@@ -218,6 +298,35 @@ const savedFriends = localStorage.getItem("emre_board_friends");
     if (fileData) setFiles(fileData as ArchiveItem[]);
     const { data: logData } = await supabase.from("logs").select("*").order("id", { ascending: false });
     if (logData) setLogs(logData as LogEntry[]);
+    try {
+      const { data: profileData } = await supabase.from("profiles").select("user_name,is_god_mode,activity_visible");
+      if (profileData) setProfiles(profileData as Array<{ user_name: string; is_god_mode: boolean; activity_visible: boolean }>);
+    } catch (error) {
+      // Ignore if the profiles table does not exist yet or if metadata is stored elsewhere.
+    }
+    fetchAvatars();
+  }
+
+  async function fetchAvatars() {
+    try {
+      const { data: files, error } = await supabase.storage.from("avatars").list();
+      if (error) {
+        console.error("Avatarları çekerken hata:", error);
+        return;
+      }
+      
+      if (files) {
+        const avatarUrls = await Promise.all(
+          files.map(async (file) => {
+            const { data } = supabase.storage.from("avatars").getPublicUrl(file.name);
+            return data.publicUrl;
+          })
+        );
+        setAvailableAvatars(avatarUrls);
+      }
+    } catch (error) {
+      console.error("Avatarları çekerken hata:", error);
+    }
   }
 
   const handleSendMessage = async (e: React.FormEvent) => {
@@ -375,6 +484,23 @@ const savedFriends = localStorage.getItem("emre_board_friends");
     fetchAllData();
   };
 
+  const deleteUser = async (userName: string) => {
+    if (!isGodMode) return;
+    if (!confirm(`${userName} kullanıcısının tüm verilerini (aktiviteler, profil fotoğrafı vb.) silmek istiyor musun?`)) return;
+    
+    // Delete user's activity logs
+    const { error: logsError } = await supabase.from("logs").delete().eq("user_name", userName);
+    if (logsError) return alert(logsError.message);
+    
+    // Delete user's profile from localStorage (if exists)
+    const newProfiles = { ...userProfiles };
+    delete newProfiles[userName];
+    setUserProfiles(newProfiles);
+    localStorage.setItem("user_profiles", JSON.stringify(newProfiles));
+    
+    fetchAllData();
+  };
+
   const clearSystemLogs = async () => {
     if (!isAdmin) return;
     if (confirm("Sistem loglarını tamamen silmek istiyor musun?")) {
@@ -384,12 +510,106 @@ const savedFriends = localStorage.getItem("emre_board_friends");
     }
   };
 
-const toggleAdminPower = () => {
+const toggleAdminPower = async () => {
     if (!isAdmin) {
       const pass = prompt("Admin Şifresi:");
-      if (pass === "Emre_2013") setIsAdmin(true);
-      else alert("Hatalı!");
-    } else setIsAdmin(false);
+      if (!pass) return;
+      await handlePasswordSubmit(pass);
+    } else {
+      setIsAdmin(false);
+    }
+  };
+
+  const resetPermissions = async () => {
+    try {
+      localStorage.removeItem('is_god_mode');
+      localStorage.removeItem('activity_visible');
+      setIsAdmin(false);
+      setActivityVisible(false);
+
+      const { data: { user }, error: getUserError } = await supabase.auth.getUser();
+      if (getUserError) {
+        console.error('Supabase getUser error:', getUserError);
+      }
+
+      if (user) {
+        const { data: updatedUser, error: updateError } = await supabase.auth.updateUser({
+          data: { is_god_mode: null, activity_visible: null }
+        });
+        console.log('resetPermissions result:', { updatedUser, updateError });
+        if (updateError) {
+          console.error('Supabase updateUser error:', updateError);
+        } else {
+          const { error: refreshError } = await supabase.auth.refreshSession();
+          console.log('refreshSession result:', { refreshError });
+          if (refreshError) {
+            console.error('Supabase refreshSession error:', refreshError);
+          }
+        }
+      }
+    } catch (err) {
+      console.error('resetPermissions failed:', err);
+    }
+
+    window.location.reload();
+  };
+
+  const updateProfile = async () => {
+    if (!newUsername.trim() || !newAvatarUrl) {
+      alert("Lütfen kullanıcı adı ve profil fotoğrafı seçin!");
+      return;
+    }
+
+    try {
+      setLoading(true);
+      
+      // Update auth user metadata
+      const { data: { user }, error: updateError } = await supabase.auth.updateUser({
+        data: { 
+          display_name: newUsername,
+          avatar_url: newAvatarUrl 
+        }
+      });
+      
+      if (updateError) {
+        console.error('Profil güncellenirken hata:', updateError);
+        alert('Profil güncellenirken bir hata oluştu!');
+        return;
+      }
+
+      // Update local user profiles
+      const oldUsername = currentUserName;
+      const newProfiles = { ...userProfiles };
+      
+      // If username changed, copy the old profile to new username and remove old one
+      if (oldUsername !== newUsername) {
+        if (newProfiles[oldUsername]) {
+          newProfiles[newUsername] = newAvatarUrl;
+          delete newProfiles[oldUsername];
+        }
+      } else {
+        newProfiles[newUsername] = newAvatarUrl;
+      }
+      
+      setUserProfiles(newProfiles);
+      localStorage.setItem("emre_board_profiles", JSON.stringify(newProfiles));
+      
+      alert("Profil başarıyla güncellendi!");
+      setShowProfileSettings(false);
+      window.location.reload();
+    } catch (err) {
+      console.error('Profil güncellenirken hata:', err);
+      alert('Profil güncellenirken bir hata oluştu!');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openRandomCard = () => {
+    if (files.length > 0) {
+      const randomIndex = Math.floor(Math.random() * files.length);
+      setRandomCard(files[randomIndex]);
+    }
   };
 
   // Online/Offline Durumu Kontrol Fonksiyonu
@@ -430,8 +650,8 @@ const toggleAdminPower = () => {
     const matchedUser = allUsers.find(u => u.toLowerCase().includes(query));
     
     if (matchedUser) {
-      const userFiles = files.filter(f => logs.some(l => l.file_id === f.id && l.user_name === matchedUser));
-      const userLogs = logs.filter(l => l.user_name === matchedUser);
+      const userFiles = files.filter(f => getVisibleActivityLogs().some(l => l.file_id === f.id && l.user_name === matchedUser));
+      const userLogs = getVisibleActivityLogs().filter(l => l.user_name === matchedUser);
       setSearchedUserData({ user: matchedUser, files: userFiles, logs: userLogs });
     } else {
       setSearchedUserData(null);
@@ -539,6 +759,15 @@ const handleAuth = async (e: React.FormEvent) => {
     return data?.publicUrl || "";
   };
 
+  const activityAvailable = isGodMode || activityVisible;
+
+  const getVisibleActivityLogs = () => {
+    if (!activityAvailable) return [];
+    if (isGodMode) return logs;
+    const godUsers = profiles.filter(p => p.is_god_mode).map(p => p.user_name);
+    return logs.filter(log => log.user_name === currentUserName || godUsers.includes(log.user_name || ""));
+  };
+
   const handlePasteImage = (event: React.ClipboardEvent<HTMLElement>, target: 'add' | 'edit' | 'selectedCard') => {
     const imageItem = Array.from(event.clipboardData.items).find(item => item.type.startsWith('image/'));
     if (!imageItem) return;
@@ -580,6 +809,7 @@ const handleAuth = async (e: React.FormEvent) => {
       await supabase.storage.from("arsiv-dosyalari").upload(fileName, selectedFile);
       const maxIdx = files.length > 0 ? Math.max(...files.map(f => f.order_index)) : 0;
       await supabase.from("arsiv").insert([{ title: title.toUpperCase(), mega_url: megaUrl, image_url: fileName, category: targetCategoryId, order_index: maxIdx + 1 }]);
+      
       setShowAddModal(false); fetchAllData();
     } catch (err: any) { alert(err.message); } finally { setLoading(false); }
   };
@@ -683,7 +913,7 @@ const handleAuth = async (e: React.FormEvent) => {
   };
 
   const getVisibleUsers = () => {
-    const allUsers = Array.from(new Set(logs.map(l => l.user_name || "Anonim")));
+    const allUsers = Array.from(new Set(getVisibleActivityLogs().map(l => l.user_name || "Anonim")));
     return isAdmin ? allUsers : allUsers.filter(u => u === currentUserName || u === ADMIN_NAME);
   };
 
@@ -692,7 +922,7 @@ const handleAuth = async (e: React.FormEvent) => {
       <div className="h-screen bg-[#050505] flex items-center justify-center p-6 text-white relative overflow-hidden">
         <div className="absolute top-[-10%] left-[-10%] w-96 h-96 bg-blue-600/20 rounded-full blur-[120px]"></div>
         <div className="w-full max-w-md bg-zinc-900/50 border border-white/10 backdrop-blur-xl p-10 rounded-[3rem] z-10 shadow-4xl text-center">
-            <h1 className="text-3xl font-black italic tracking-tighter uppercase mb-2">Emre <span className="text-blue-600">Board</span></h1>
+            <h1 className="text-3xl font-black italic tracking-tighter uppercase mb-2 text-purple-500">Poron</h1>
 <p className="text-zinc-500 text-[10px] font-bold uppercase tracking-widest mb-10">{authMode === 'login' ? 'Giriş' : 'Kayıt'}</p>
             <form onSubmit={handleAuth} className="space-y-4 text-left">
                 {authMode === 'signup' && (
@@ -706,34 +936,22 @@ const handleAuth = async (e: React.FormEvent) => {
                           <User size={32} className="text-zinc-500" />
                         )}
                       </div>
-                      <p className="text-[9px] text-zinc-500 uppercase font-bold mb-2">Profil Fotoğrafı URL</p>
-                      <input 
-                        type="url" 
-                        placeholder="https://example.com/avatar.jpg" 
-                        value={avatarUrl} 
-                        onChange={(e) => setAvatarUrl(e.target.value)} 
-                        className="w-full bg-black/40 border border-white/5 p-3 rounded-xl text-[10px] font-bold outline-none focus:border-blue-600 text-center" 
-                      />
-                      {/* Hazır Avatarlar */}
-                      <p className="text-[9px] text-zinc-600 uppercase font-bold mt-3 mb-2">veya birini sec</p>
-                      <div className="flex gap-2 flex-wrap justify-center">
-                        {[
-                          'https://api.dicebear.com/7.x/avataaars/svg?seed=Felix',
-                          'https://api.dicebear.com/7.x/avataaars/svg?seed=Aneka',
-                          'https://api.dicebear.com/7.x/avataaars/svg?seed=Max',
-                          'https://api.dicebear.com/7.x/avataaars/svg?seed=Luna',
-                          'https://api.dicebear.com/7.x/avataaars/svg?seed=Shadow',
-                          'https://api.dicebear.com/7.x/avataaars/svg?seed=Storm'
-                        ].map((url, i) => (
-                          <button 
-                            key={i} 
-                            type="button"
-                            onClick={() => setAvatarUrl(url)}
-                            className={`w-10 h-10 rounded-full overflow-hidden border-2 transition-all ${avatarUrl === url ? 'border-blue-500 scale-110' : 'border-transparent hover:border-zinc-500'}`}
-                          >
-                            <img src={url} alt={`Avatar ${i + 1}`} className="w-full h-full object-cover bg-zinc-700" />
-                          </button>
-                        ))}
+                      <p className="text-[9px] text-zinc-500 uppercase font-bold mb-2">Profil Fotoğrafı Seç (Zorunlu)</p>
+                      <div className="flex gap-2 flex-wrap justify-center max-h-40 overflow-y-auto">
+                        {availableAvatars.length > 0 ? (
+                          availableAvatars.map((url, i) => (
+                            <button 
+                              key={i} 
+                              type="button"
+                              onClick={() => setAvatarUrl(url)}
+                              className={`w-12 h-12 rounded-full overflow-hidden border-2 transition-all ${avatarUrl === url ? 'border-blue-500 scale-110' : 'border-transparent hover:border-zinc-500'}`}
+                            >
+                              <img src={url} alt={`Avatar ${i + 1}`} className="w-full h-full object-cover bg-zinc-700" />
+                            </button>
+                          ))
+                        ) : (
+                          <p className="text-zinc-500 text-[10px]">Avatarlar yükleniyor...</p>
+                        )}
                       </div>
                     </div>
                     
@@ -745,7 +963,7 @@ const handleAuth = async (e: React.FormEvent) => {
                 <input type="email" placeholder="E-POSTA" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full bg-black/40 border border-white/5 p-4 pl-12 rounded-2xl text-xs font-bold outline-none focus:border-blue-600" required /></div>
                 <div className="relative"><Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500" size={18} />
                 <input type="password" placeholder="ŞİFRE" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full bg-black/40 border border-white/5 p-4 pl-12 rounded-2xl text-xs font-bold outline-none focus:border-blue-600" required /></div>
-                <button type="submit" disabled={authLoading} className="w-full bg-blue-600 font-black py-5 rounded-2xl uppercase tracking-widest mt-4">{authLoading ? "..." : (authMode === 'login' ? 'Giriş Yap' : 'Kayıt Ol')}</button>
+                <button type="submit" disabled={authLoading || (authMode === 'signup' && !avatarUrl)} className="w-full bg-blue-600 font-black py-5 rounded-2xl uppercase tracking-widest mt-4 disabled:opacity-50">{authLoading ? "..." : (authMode === 'login' ? 'Giriş Yap' : 'Kayıt Ol')}</button>
             </form>
             <button onClick={() => setAuthMode(authMode === 'login' ? 'signup' : 'login')} className="mt-8 text-zinc-500 hover:text-white text-[10px] font-black uppercase">{authMode === 'login' ? 'Kayıt Ol' : 'Giriş Yap'}</button>
         </div>
@@ -796,46 +1014,34 @@ const handleAuth = async (e: React.FormEvent) => {
       <div className={`fixed md:relative z-[200] h-full bg-zinc-900/95 backdrop-blur-md border-r border-white/5 flex flex-col shrink-0 transition-all duration-500 ${isSidebarOpen ? 'translate-x-0 w-80 p-6' : '-translate-x-full w-0 p-0'}`}>
         <div className={`transition-opacity duration-300 ${isSidebarOpen ? 'opacity-100' : 'opacity-0'} flex flex-col h-full overflow-hidden`}>
             <div className="flex items-center justify-between mb-8 min-w-[260px]">
-              <h1 className="text-2xl font-black italic tracking-tighter uppercase">Emre <span className="text-blue-600">Board</span></h1>
+              <h1 className="text-2xl font-black italic tracking-tighter uppercase text-purple-500">Poron</h1>
               <button onClick={() => setIsSidebarOpen(false)} className="text-zinc-500"><ChevronLeft/></button>
             </div>
 
             <div className="space-y-3 mb-8">
-              <button onClick={() => { fetchAllData(); setShowActivityPanel(true); }} className="w-full flex items-center gap-3 p-3 bg-green-600/10 text-green-500 rounded-xl border border-green-600/20 font-black uppercase italic text-[10px]"><Activity size={18} /> Aktivite</button>
-<button onClick={() => setShowChatPanel(true)} className="w-full flex items-center gap-3 p-3 bg-purple-600/10 text-purple-500 rounded-xl border border-purple-600/20 font-black uppercase italic text-[10px]"><MessageCircle size={18} /> Sohbet & Arkadaşlar</button>
+              {activityAvailable && <button onClick={() => { fetchAllData(); setShowActivityPanel(true); }} className="w-full flex items-center gap-3 p-3 bg-green-600/10 text-green-500 rounded-xl border border-green-600/20 font-black uppercase italic text-[10px]"><Activity size={18} /> Aktivite</button>}
+              <button onClick={() => setShowBypassPanel(true)} className="w-full flex items-center gap-3 p-3 bg-purple-600/10 text-purple-500 rounded-xl border border-purple-600/20 font-black uppercase italic text-[10px]"><MessageCircle size={18} /> Bypass</button>
               <button onClick={() => setShowSettingsPanel(true)} className="w-full flex items-center gap-3 p-3 bg-cyan-600/10 text-cyan-500 rounded-xl border border-cyan-600/20 font-black uppercase italic text-[10px]"><Settings size={18} /> Ayarlar</button>
+              <button onClick={() => setShowMostPopularPanel(true)} className="w-full flex items-center gap-3 p-3 bg-amber-600/10 text-amber-500 rounded-xl border border-amber-600/20 font-black uppercase italic text-[10px]"><BarChart3 size={18} /> En Popüler</button>
               <button onClick={toggleAdminPower} className={`w-full flex items-center gap-3 p-3 rounded-xl border font-black uppercase italic text-[10px] ${isAdmin ? 'bg-orange-600/20 text-orange-500 border-orange-600/40' : 'bg-white/5 text-zinc-500 border-white/10'}`}><ShieldAlert size={18} /> Admin: {isAdmin ? 'AÇIK' : 'KAPALI'}</button>
             </div>
 
-            <div className="flex-1 flex flex-col min-h-0">
-              <div className="flex items-center justify-between mb-4 border-b border-white/5 pb-2">
-                <span className="text-[10px] font-black uppercase italic text-zinc-400 flex items-center gap-2"><BarChart3 size={14}/> En Popüler</span>
-                <div className="flex items-center gap-2">
-                  {isAdmin && <button onClick={resetAllStats} className="text-[8px] font-black bg-red-600/20 text-red-500 px-2 py-1 rounded-md flex items-center gap-2 hover:bg-red-600/30"><Trash2 size={12}/> Sıfırla</button>}
-                  {isAdmin && <button onClick={() => setShowStatsDetail(true)} className="text-[8px] font-black bg-blue-600/20 text-blue-500 px-2 py-1 rounded-md">Detaylar</button>}
-                </div>
-              </div>
-              <div className="flex-1 overflow-y-auto space-y-2 pr-2 custom-scrollbar-v">
-                {getStats().slice(0, 10).map((stat: any, idx) => (
-                  <div key={idx} className="bg-black/30 border border-white/5 rounded-xl p-2 group relative">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg overflow-hidden bg-zinc-800 shrink-0"><img src={getSafePublicUrl(stat.image_url)} className="w-full h-full object-cover opacity-60 group-hover:opacity-100" alt="" /></div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-[9px] font-black uppercase italic truncate">{stat.title}</p>
-                        {isAdmin && <p className="text-[8px] font-bold text-zinc-500">{stat.totalClicks} TIK</p>}
-                      </div>
-                      <button onClick={() => deleteStatLogs(stat.id)} className="p-1 text-red-500 opacity-0 group-hover:opacity-100"><Trash2 size={12} /></button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
             <div className="mt-6 space-y-3 pt-4 border-t border-white/5">
+                <button onClick={() => {
+                  setNewUsername(currentUserName);
+                  setNewAvatarUrl(userProfiles[currentUserName] || "");
+                  setShowProfileSettings(true);
+                }} className="w-full flex items-center gap-3 p-3 bg-white/5 rounded-xl border border-white/5 uppercase text-[10px] font-black hover:bg-blue-600/10"><User size={18} /> Profil Ayarla</button>
                 <button onClick={handleAddCategory} className="w-full flex items-center gap-3 p-3 bg-white/5 rounded-xl border border-white/5 uppercase text-[10px] font-black hover:bg-blue-600/10"><Plus size={18} /> Liste Ekle</button>
                 <div className="bg-black/40 border border-white/5 rounded-2xl p-4 flex flex-col gap-3">
                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center font-black italic text-[10px]">{currentUserName[0]}</div>
+                      <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center overflow-hidden">
+                        {userProfiles[currentUserName] ? (
+                          <img src={userProfiles[currentUserName]} alt="Profil" className="w-full h-full object-cover" />
+                        ) : (
+                          <span className="font-black italic text-[10px]">{currentUserName[0]}</span>
+                        )}
+                      </div>
                       <p className="text-[10px] font-black uppercase italic truncate">{currentUserName}</p>
                    </div>
                    <button onClick={handleSignOut} className="w-full flex items-center justify-center gap-3 p-3 bg-red-600/10 text-red-500 rounded-xl font-black uppercase italic text-[10px]"><LogOut size={16} /> Çıkış</button>
@@ -886,7 +1092,7 @@ const handleAuth = async (e: React.FormEvent) => {
         ))}
       </div>
 
-{showActivityPanel && (
+{showActivityPanel && activityAvailable && (
         <div className="fixed inset-0 z-[600] bg-[#050505] flex flex-col overflow-hidden">
           <div className="p-8 border-b border-white/5 flex flex-col gap-4 bg-zinc-900/50">
             <div className="flex justify-between items-center">
@@ -919,7 +1125,10 @@ const handleAuth = async (e: React.FormEvent) => {
             {searchedUserData && (
               <div className="max-w-4xl mx-auto space-y-8">
                 {/* Profil Karti */}
-                <div className="bg-zinc-900/60 border border-white/10 rounded-[2rem] p-8 flex items-center gap-6">
+                <div className="bg-zinc-900/60 border border-white/10 rounded-[2rem] p-8 flex items-center gap-6 relative group">
+                  {isGodMode && (
+                    <button onClick={() => deleteUser(searchedUserData.user)} className="absolute top-4 right-4 p-3 bg-red-600/20 rounded-xl text-red-500 hover:bg-red-600/40 transition-all"><Trash2 size={20} /></button>
+                  )}
                   <div className="relative">
                     <div className="w-24 h-24 bg-zinc-800 rounded-2xl flex items-center justify-center font-black italic text-4xl overflow-hidden">
                       {userProfiles[searchedUserData.user] ? <img src={userProfiles[searchedUserData.user]} className="w-full h-full object-cover" alt=""/> : searchedUserData.user[0].toUpperCase()}
@@ -958,7 +1167,11 @@ const handleAuth = async (e: React.FormEvent) => {
                 {getVisibleUsers().map(uName => (
                   <div key={uName} className="relative group overflow-hidden rounded-[2rem] border border-white/5 bg-zinc-900 aspect-[4/3] flex flex-col items-center justify-center transition-all hover:border-blue-600/50 shadow-2xl">
                     {userProfiles[uName] && <img src={userProfiles[uName]} className="absolute inset-0 w-full h-full object-cover opacity-30 group-hover:opacity-50" alt="" />}
-                    <label className="absolute top-4 right-4 p-2 bg-black/60 rounded-xl text-blue-500 opacity-0 group-hover:opacity-100 cursor-pointer z-20"><ImageIcon size={16} /><input type="file" accept="image/*" className="hidden" onChange={(e) => handleUserPhotoUpload(uName, e)} /></label>
+                    <label className="absolute top-4 right-12 p-2 bg-black/60 rounded-xl text-blue-500 opacity-0 group-hover:opacity-100 cursor-pointer z-20"><ImageIcon size={16} /><input type="file" accept="image/*" className="hidden" onChange={(e) => handleUserPhotoUpload(uName, e)} /></label>
+                    {/* Delete Button (God Mode Only) */}
+                    {isGodMode && (
+                      <button onClick={() => deleteUser(uName)} className="absolute top-4 right-4 p-2 bg-red-600/20 rounded-xl text-red-500 opacity-0 group-hover:opacity-100 z-20 hover:bg-red-600/40 transition-all"><Trash2 size={16} /></button>
+                    )}
                     {/* Online Status */}
                     <div className={`absolute top-4 left-4 px-2 py-1 rounded-full text-[8px] font-black uppercase ${isUserOnline(uName) ? 'bg-green-600 text-white' : 'bg-zinc-700 text-zinc-400'}`}>
                       {isUserOnline(uName) ? 'Cevrimici' : 'Cevrimdisi'}
@@ -971,7 +1184,7 @@ const handleAuth = async (e: React.FormEvent) => {
             )}
             {selectedUser && !searchedUserData && (
               <div className="max-w-4xl mx-auto space-y-4">
-                {logs.filter(l => l.user_name === selectedUser).map((log) => (
+                {getVisibleActivityLogs().filter(l => l.user_name === selectedUser).map((log) => (
                   <div key={log.id} className="flex items-center justify-between p-5 bg-zinc-900/80 border border-white/10 rounded-[1.5rem] group hover:bg-blue-600/5 transition-all">
                     <div className="flex items-center gap-5">
                       <div className="w-14 h-14 rounded-2xl overflow-hidden bg-black/40 p-1"><img src={getSafePublicUrl(log.image_url)} className="w-full h-full object-contain" alt="" /></div>
@@ -1264,6 +1477,24 @@ const handleAuth = async (e: React.FormEvent) => {
                 </div>
               )}
 
+              {(isGodMode || activityVisible) && (
+                <div className="bg-zinc-900/40 border border-white/10 rounded-3xl p-6 space-y-4">
+                  <h4 className="text-xs font-black uppercase italic text-zinc-400 flex items-center gap-2"><ShieldAlert size={14}/> Yetkiler</h4>
+                  <div className="space-y-3">
+                    <div className="w-full p-4 rounded-2xl border bg-white/5 border-white/10 text-[10px] font-black uppercase text-zinc-200">
+                      Aktivite Görünürlüğü: <span className="text-green-400">{activityVisible ? 'Açık' : 'Kapalı'}</span>
+                    </div>
+                    <div className="w-full p-4 rounded-2xl border bg-white/5 border-white/10 text-[10px] font-black uppercase text-zinc-200">
+                      God Mode: <span className="text-orange-400">{isGodMode ? 'Etkin' : 'Değil'}</span>
+                    </div>
+                    <button onClick={resetPermissions} className="w-full mt-2 px-5 py-4 rounded-2xl bg-red-600/10 border border-red-500 text-red-200 font-black uppercase text-[10px] hover:bg-red-600/20 transition-all">
+                      Yetkileri Kaldır
+                    </button>
+                  </div>
+                  <p className="text-[9px] text-zinc-500 italic">Bu yetkiler Supabase auth metadata veya "profiles" tablosu üzerinden okunur. Ayarları DB'den yönetebilirsiniz.</p>
+                </div>
+              )}
+
               {/* Gradient Ayarları */}
               {backgroundSettings.type === 'gradient' && (
                 <div className="bg-zinc-900/50 border border-white/5 rounded-2xl p-6 space-y-4">
@@ -1543,17 +1774,17 @@ const handleAuth = async (e: React.FormEvent) => {
       {selectedCard && (
         <div className="fixed inset-0 z-[900] bg-black/90 backdrop-blur-xl flex items-center justify-center p-6" onClick={() => setSelectedCard(null)}>
           <div className="w-full max-w-xl bg-zinc-900 border border-blue-600/30 p-4 rounded-[3rem] relative" onClick={e => e.stopPropagation()} onPaste={(e) => handlePasteImage(e, 'selectedCard')}>
-            <button onClick={() => setSelectedCard(null)} className="absolute top-4 right-4 p-3 bg-white/5 rounded-full text-white hover:bg-white/10"><X size={20} /></button>
+            <button onClick={() => setSelectedCard(null)} className="absolute top-4 right-4 z-30 p-3 bg-white/5 rounded-full text-white hover:bg-white/10"><X size={20} /></button>
             <div className="relative aspect-video mb-6 rounded-[2rem] overflow-hidden bg-black/40 p-4">
               <img src={getSafePublicUrl(selectedCard.image_url)} className="w-full h-full object-contain" alt={selectedCard.title} />
-              <button type="button" onClick={() => selectedCardImageInputRef.current?.click()} className="absolute top-4 right-4 z-20 p-2 bg-white/10 rounded-full text-white hover:bg-white/20 transition">
+              <button type="button" onClick={() => selectedCardImageInputRef.current?.click()} className="absolute top-4 left-4 z-20 p-2 bg-white/10 rounded-full text-white hover:bg-white/20 transition">
                 <Edit3 size={18} />
               </button>
               <input ref={selectedCardImageInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; if (file) handleSelectedCardImageUpload(file); }} />
             </div>
-            <p className="text-[9px] text-zinc-500 italic mb-4">Fotoğrafı hızlı değiştirmek için fotoğrafın sağ üstündeki kaleme tıklayın veya Ctrl+V yapıştırın.</p>
+            <p className="text-[9px] text-zinc-500 italic mb-4">Fotoğrafı hızlı değiştirmek için fotoğrafın sol üstündeki kaleme tıklayın veya Ctrl+V yapıştırın.</p>
             <div className="flex items-start justify-between gap-4 mb-4">
-              <h2 className="text-3xl font-black italic uppercase text-center">{selectedCard.title}</h2>
+              <h2 className="text-3xl font-black italic uppercase text-center flex-1">{selectedCard.title}</h2>
               <button type="button" onClick={() => deleteSelectedCard(selectedCard.id)} className="p-3 bg-red-600/90 rounded-full text-white hover:bg-red-500" title="Kartı sil">
                 <Trash2 size={18} />
               </button>
@@ -1571,18 +1802,150 @@ const handleAuth = async (e: React.FormEvent) => {
                 ))}
               </div>
             )}
-            <div className="mb-4">
-              <label className="block mb-2 text-[10px] uppercase font-black text-zinc-400">Kart Yorumu</label>
-              <textarea value={cardComment} onChange={(e) => setCardComment(e.target.value)} className="w-full min-h-[120px] resize-none bg-black/40 border border-white/10 p-4 rounded-3xl text-sm text-white outline-none focus:border-blue-500" placeholder="Buraya kartla ilgili yorumunuzu yazın..."></textarea>
-            </div>
             <div className="flex gap-3 flex-col sm:flex-row">
               <button type="button" onClick={() => { if (selectedCard) saveCardMegaUrl(selectedCard, selectedCardMegaUrl); }} className="flex-1 p-4 bg-blue-600 rounded-2xl font-black text-xs uppercase hover:bg-blue-500">AÇIKLAMA KAYDET</button>
-              <button type="button" onClick={() => { if (selectedCard) saveCardComment(selectedCard, cardComment); }} className="flex-1 p-4 bg-green-600 rounded-2xl font-black text-xs uppercase hover:bg-green-500">YORUM KAYDET</button>
               <button type="button" onClick={() => setSelectedCard(null)} className="flex-1 p-4 bg-white/5 rounded-2xl font-black text-xs uppercase hover:bg-white/10">KAPAT</button>
             </div>
           </div>
         </div>
       )}
+
+      {/* --- BYPASS PANEL --- */}
+      {showBypassPanel && (
+        <div className="fixed inset-0 z-[800] bg-black flex flex-col">
+          <div className="p-4 border-b border-white/10 flex justify-between items-center bg-gradient-to-r from-purple-600/10 to-transparent">
+            <h2 className="text-xl font-black uppercase italic tracking-tighter text-purple-500 flex items-center gap-2"><MessageCircle size={20}/> Bypass</h2>
+            <button onClick={() => setShowBypassPanel(false)} className="p-2 bg-red-600/10 text-red-500 rounded-xl hover:bg-red-600 transition-all"><X size={20}/></button>
+          </div>
+          
+          <div className="flex-1 p-2 overflow-hidden">
+            <div className="grid grid-cols-3 gap-2 h-full">
+              {[...Array(9)].map((_, index) => (
+                <div key={index} className="bg-zinc-900/40 border border-white/10 rounded-xl overflow-hidden">
+                  <iframe 
+                    src="https://bypass.city" 
+                    className="w-full h-full border-0"
+                    title={`Bypass ${index + 1}`}
+                    sandbox="allow-scripts allow-same-origin allow-forms"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- EN POPÜLER PANEL --- */}
+      {showMostPopularPanel && (
+        <div className="fixed inset-0 z-[800] bg-black flex flex-col">
+          <div className="p-4 border-b border-white/10 flex justify-between items-center bg-gradient-to-r from-amber-600/10 to-transparent">
+            <h2 className="text-xl font-black uppercase italic tracking-tighter text-amber-500 flex items-center gap-2"><BarChart3 size={20}/> En Popüler</h2>
+            <div className="flex items-center gap-2">
+              {isAdmin && <button onClick={resetAllStats} className="px-3 py-2 bg-red-600/20 text-red-500 rounded-lg text-[10px] font-black flex items-center gap-2 hover:bg-red-600/30"><Trash2 size={14}/> Sıfırla</button>}
+              {isAdmin && <button onClick={() => setShowStatsDetail(true)} className="px-3 py-2 bg-blue-600/20 text-blue-500 rounded-lg text-[10px] font-black">Detaylar</button>}
+              <button onClick={() => setShowMostPopularPanel(false)} className="p-2 bg-red-600/10 text-red-500 rounded-xl hover:bg-red-600 transition-all"><X size={20}/></button>
+            </div>
+          </div>
+          
+          <div className="flex-1 p-4 overflow-y-auto">
+            <div className="max-w-2xl mx-auto space-y-3">
+              {getStats().slice(0, 20).map((stat: any, idx) => (
+                <div key={idx} className="bg-zinc-900/40 border border-white/5 rounded-2xl p-4 group relative hover:bg-zinc-900/60 transition-all">
+                  <div className="flex items-center gap-4">
+                    <div className="w-16 h-16 rounded-xl overflow-hidden bg-zinc-800 shrink-0"><img src={getSafePublicUrl(stat.image_url)} className="w-full h-full object-cover opacity-80 group-hover:opacity-100 transition-all" alt="" /></div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1">
+                        <span className="text-xs font-black text-amber-500">#{idx + 1}</span>
+                        <p className="text-sm font-black uppercase italic truncate">{stat.title}</p>
+                      </div>
+                      {isAdmin && <p className="text-[10px] font-bold text-zinc-500">{stat.totalClicks} TIKLAMA</p>}
+                    </div>
+                    {isAdmin && <button onClick={() => deleteStatLogs(stat.id)} className="p-2 text-red-500 opacity-0 group-hover:opacity-100 transition-all hover:bg-red-600/10 rounded-lg"><Trash2 size={16} /></button>}
+                  </div>
+                </div>
+              ))}
+              {getStats().length === 0 && (
+                <div className="text-center py-12 text-zinc-500 text-sm italic">Henüz istatistik yok</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- PROFIL AYARLARI PANELI --- */}
+      {showProfileSettings && (
+        <div className="fixed inset-0 z-[950] bg-black/90 backdrop-blur-xl flex items-center justify-center p-6" onClick={() => setShowProfileSettings(false)}>
+          <div className="w-full max-w-md bg-zinc-900 border border-blue-600/30 p-6 rounded-[3rem] relative" onClick={e => e.stopPropagation()}>
+            <button onClick={() => setShowProfileSettings(false)} className="absolute top-4 right-4 p-2 bg-white/5 rounded-full text-white hover:bg-white/10"><X size={20}/></button>
+            
+            <h2 className="text-2xl font-black italic uppercase mb-6 text-blue-500 text-center">Profil Ayarları</h2>
+            
+            {/* Profil Fotoğrafı Seçimi */}
+            <div className="flex flex-col items-center mb-6">
+              <div className="w-28 h-28 rounded-full bg-zinc-800 border-2 border-dashed border-zinc-600 flex items-center justify-center overflow-hidden mb-3">
+                {newAvatarUrl ? (
+                  <img src={newAvatarUrl} alt="Yeni Avatar" className="w-full h-full object-cover" />
+                ) : (
+                  <User size={40} className="text-zinc-500" />
+                )}
+              </div>
+              <p className="text-[9px] text-zinc-500 uppercase font-bold mb-2">Profil Fotoğrafı</p>
+              <div className="flex gap-2 flex-wrap justify-center max-h-32 overflow-y-auto">
+                {availableAvatars.length > 0 ? (
+                  availableAvatars.map((url, i) => (
+                    <button 
+                      key={i} 
+                      type="button"
+                      onClick={() => setNewAvatarUrl(url)}
+                      className={`w-12 h-12 rounded-full overflow-hidden border-2 transition-all ${newAvatarUrl === url ? 'border-blue-500 scale-110' : 'border-transparent hover:border-zinc-500'}`}
+                    >
+                      <img src={url} alt={`Avatar ${i + 1}`} className="w-full h-full object-cover bg-zinc-700" />
+                    </button>
+                  ))
+                ) : (
+                  <p className="text-zinc-500 text-[10px]">Avatarlar yükleniyor...</p>
+                )}
+              </div>
+            </div>
+            
+            {/* Kullanıcı Adı */}
+            <div className="mb-6">
+              <label className="block mb-2 text-[10px] uppercase font-black text-zinc-400">Kullanıcı Adı</label>
+              <div className="relative">
+                <Tag className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500" size={18} />
+                <input 
+                  type="text" 
+                  placeholder="Kullanıcı adı" 
+                  value={newUsername} 
+                  onChange={(e) => setNewUsername(e.target.value)} 
+                  className="w-full bg-black/40 border border-white/5 p-4 pl-12 rounded-2xl text-xs font-bold outline-none focus:border-blue-600 text-white" 
+                  required 
+                />
+              </div>
+            </div>
+            
+            {/* Butonlar */}
+            <div className="flex gap-3">
+              <button type="button" onClick={() => setShowProfileSettings(false)} className="flex-1 p-4 bg-white/5 rounded-2xl font-black text-xs uppercase text-white hover:bg-white/10">İptal</button>
+              <button type="button" onClick={updateProfile} disabled={loading || !newUsername.trim() || !newAvatarUrl} className="flex-1 p-4 bg-blue-600 rounded-2xl font-black text-xs uppercase text-white hover:bg-blue-500 disabled:opacity-50">
+                {loading ? "..." : "Kaydet"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RANDOM KART BUTONU */}
+      <button 
+        onClick={openRandomCard} 
+        className="fixed bottom-6 right-6 z-[50] w-14 h-14 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-xl hover:bg-blue-500 transition-all hover:scale-110 active:scale-95"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+          <path d="M12 17h.01" />
+        </svg>
+      </button>
     </div>
   );
 }
