@@ -1,10 +1,9 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  output: 'export', // Statik çıktı (HTML/CSS/JS) oluşturur
+  output: 'export',
   images: {
-    unoptimized: true, // Cloudflare'de resimlerin yüklenmeme hatasını çözer
+    unoptimized: true,
   },
-  // Eğer projen alt klasördeyse (örn: /board gibi) buraya 'basePath' ekleyebiliriz
 };
 
 export default nextConfig;

@@ -1,0 +1,17 @@
+{
+  "java.project.referencedLibraries": {
+    "include": [
+      "android/app/libs/**/*.jar",
+      "android/app/build/intermediates/**/*.jar"
+    ],
+    "exclude": [
+      "**/node_modules/**"
+    ]
+  },
+  "java.project.sourcePaths": [
+    "android/app/src/main/java",
+    "android/app/src/debug/java",
+    "android/app/src/release/java"
+  ],
+  "java.project.outputPath": "android/app/build/intermediates/javac/debug/classes"
+}

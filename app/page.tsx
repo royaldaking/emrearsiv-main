@@ -116,7 +116,11 @@ const [isAdmin, setIsAdmin] = useState(false);
 
   const updatePermission = async (key: 'is_god_mode' | 'activity_visible', value: boolean) => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem(key, 'true');
+      try {
+        localStorage.setItem(key, 'true');
+      } catch (error) {
+        console.error("localStorage setItem hatası:", error);
+      }
     }
 
     try {
@@ -159,23 +163,27 @@ const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     const getInitialSession = async () => {
-      const { data: { session } } = await auth.getSession();
-      setSession(session);
+      try {
+        const { data: { session } } = await auth.getSession();
+        setSession(session);
 
-      if (typeof window !== 'undefined') {
-        setIsGodMode(localStorage.getItem('is_god_mode') === 'true');
-        setActivityVisible(localStorage.getItem('activity_visible') === 'true');
-        setIsAdmin(localStorage.getItem('is_god_mode') === 'true');
-      }
+        if (typeof window !== 'undefined') {
+          setIsGodMode(localStorage.getItem('is_god_mode') === 'true');
+          setActivityVisible(localStorage.getItem('activity_visible') === 'true');
+          setIsAdmin(localStorage.getItem('is_god_mode') === 'true');
+        }
 
-      if (session) {
-        fetchAllData();
-        const metadata = session.user?.user_metadata || {};
-        const isGod = metadata.is_god_mode === true || metadata.is_god_mode === 'true';
-        const isVisible = metadata.activity_visible === true || metadata.activity_visible === 'true';
-        setIsGodMode(isGod);
-        setActivityVisible(isVisible || isGod);
-        setIsAdmin(isGod);
+        if (session) {
+          fetchAllData();
+          const metadata = session.user?.user_metadata || {};
+          const isGod = metadata.is_god_mode === true || metadata.is_god_mode === 'true';
+          const isVisible = metadata.activity_visible === true || metadata.activity_visible === 'true';
+          setIsGodMode(isGod);
+          setActivityVisible(isVisible || isGod);
+          setIsAdmin(isGod);
+        }
+      } catch (error) {
+        console.error("Session alma hatası:", error);
       }
     };
     getInitialSession();
@@ -194,13 +202,31 @@ const [isAdmin, setIsAdmin] = useState(false);
     });
 
     const savedProfiles = localStorage.getItem("emre_board_profiles");
-    if (savedProfiles) setUserProfiles(JSON.parse(savedProfiles));
+    if (savedProfiles) {
+      try {
+        setUserProfiles(JSON.parse(savedProfiles));
+      } catch (error) {
+        console.error("Profiller parse hatası:", error);
+      }
+    }
 
 const savedFriends = localStorage.getItem("emre_board_friends");
-    if (savedFriends) setFriends(JSON.parse(savedFriends));
+    if (savedFriends) {
+      try {
+        setFriends(JSON.parse(savedFriends));
+      } catch (error) {
+        console.error("Arkadaşlar parse hatası:", error);
+      }
+    }
 
     const savedBgSettings = localStorage.getItem("emre_board_bg_settings");
-    if (savedBgSettings) setBackgroundSettings(JSON.parse(savedBgSettings));
+    if (savedBgSettings) {
+      try {
+        setBackgroundSettings(JSON.parse(savedBgSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları parse hatası:", error);
+      }
+    }
 
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
       setIsSidebarOpen(false);
@@ -211,13 +237,21 @@ const savedFriends = localStorage.getItem("emre_board_friends");
   useEffect(() => {
     const savedComments = localStorage.getItem("emre_board_card_comments");
     if (savedComments) {
-      setCardComments(JSON.parse(savedComments));
+      try {
+        setCardComments(JSON.parse(savedComments));
+      } catch (error) {
+        console.error("Yorumlar parse hatası:", error);
+      }
     }
   }, []);
 
   // Fetch avatars on mount
   useEffect(() => {
-    fetchAvatars();
+    try {
+      fetchAvatars();
+    } catch (error) {
+      console.error("Avatar çekme hatası:", error);
+    }
   }, []);
 
   useEffect(() => {
@@ -230,61 +264,69 @@ const savedFriends = localStorage.getItem("emre_board_friends");
   useEffect(() => {
     if (!session || !currentUserName) return;
 
-    // Presence channel for online status
-    const presenceChannel = supabase.channel('online-users', {
-      config: { presence: { key: currentUserName } }
-    });
-
-    presenceChannel
-      .on('presence', { event: 'sync' }, () => {
-        const state = presenceChannel.presenceState();
-        const newOnlineUsers: {[key: string]: {online: boolean; last_seen: string}} = {};
-        Object.keys(state).forEach((key: string) => {
-          newOnlineUsers[key] = { online: true, last_seen: new Date().toISOString() };
-        });
-        setOnlineUsers(prev => ({ ...prev, ...newOnlineUsers }));
-      })
-      .on('presence', { event: 'join' }, ({ key }: { key: string }) => {
-        setOnlineUsers(prev => ({ ...prev, [key]: { online: true, last_seen: new Date().toISOString() } }));
-      })
-      .on('presence', { event: 'leave' }, ({ key }: { key: string }) => {
-        setOnlineUsers(prev => ({ ...prev, [key]: { online: false, last_seen: new Date().toISOString() } }));
-      })
-      .subscribe(async (status: string) => {
-        if (status === 'SUBSCRIBED') {
-          await presenceChannel.track({ user: currentUserName, online_at: new Date().toISOString() });
-        }
+    try {
+      // Presence channel for online status
+      const presenceChannel = supabase.channel('online-users', {
+        config: { presence: { key: currentUserName } }
       });
 
-    return () => { supabase.removeChannel(presenceChannel); };
+      presenceChannel
+        .on('presence', { event: 'sync' }, () => {
+          const state = presenceChannel.presenceState();
+          const newOnlineUsers: {[key: string]: {online: boolean; last_seen: string}} = {};
+          Object.keys(state).forEach((key: string) => {
+            newOnlineUsers[key] = { online: true, last_seen: new Date().toISOString() };
+          });
+          setOnlineUsers(prev => ({ ...prev, ...newOnlineUsers }));
+        })
+        .on('presence', { event: 'join' }, ({ key }: { key: string }) => {
+          setOnlineUsers(prev => ({ ...prev, [key]: { online: true, last_seen: new Date().toISOString() } }));
+        })
+        .on('presence', { event: 'leave' }, ({ key }: { key: string }) => {
+          setOnlineUsers(prev => ({ ...prev, [key]: { online: false, last_seen: new Date().toISOString() } }));
+        })
+        .subscribe(async (status: string) => {
+          if (status === 'SUBSCRIBED') {
+            await presenceChannel.track({ user: currentUserName, online_at: new Date().toISOString() });
+          }
+        });
+
+      return () => { supabase.removeChannel(presenceChannel); };
+    } catch (error) {
+      console.error("Presence channel hatası:", error);
+    }
   }, [session, currentUserName]);
 
   // Sohbet Gerçek Zamanlı Dinleyici
   useEffect(() => {
     if (!showChatPanel || !activeChatFriend) return;
 
-    const fetchMessages = async () => {
-      const { data } = await supabase
-        .from("messages")
-        .select("*")
-        .or(`and(sender_name.eq.${currentUserName},receiver_name.eq.${activeChatFriend}),and(sender_name.eq.${activeChatFriend},receiver_name.eq.${currentUserName})`)
-        .order("id", { ascending: true });
-      if (data) setMessages(data);
-    };
-    fetchMessages();
+    try {
+      const fetchMessages = async () => {
+        const { data } = await supabase
+          .from("messages")
+          .select("*")
+          .or(`and(sender_name.eq.${currentUserName},receiver_name.eq.${activeChatFriend}),and(sender_name.eq.${activeChatFriend},receiver_name.eq.${currentUserName})`)
+          .order("id", { ascending: true });
+        if (data) setMessages(data);
+      };
+      fetchMessages();
 
-    const channel = supabase
-      .channel(`chat:${activeChatFriend}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (payload: any) => {
-        const newMsg = payload.new as Message;
-        if ((newMsg.sender_name === currentUserName && newMsg.receiver_name === activeChatFriend) ||
-            (newMsg.sender_name === activeChatFriend && newMsg.receiver_name === currentUserName)) {
-          setMessages((prev) => [...prev, newMsg]);
-        }
-      })
-      .subscribe();
+      const channel = supabase
+        .channel(`chat:${activeChatFriend}`)
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (payload: any) => {
+          const newMsg = payload.new as Message;
+          if ((newMsg.sender_name === currentUserName && newMsg.receiver_name === activeChatFriend) ||
+              (newMsg.sender_name === activeChatFriend && newMsg.receiver_name === currentUserName)) {
+            setMessages((prev) => [...prev, newMsg]);
+          }
+        })
+        .subscribe();
 
-    return () => { supabase.removeChannel(channel); };
+      return () => { supabase.removeChannel(channel); };
+    } catch (error) {
+      console.error("Sohbet dinleyici hatası:", error);
+    }
   }, [showChatPanel, activeChatFriend, currentUserName]);
 
   useEffect(() => {
@@ -292,19 +334,23 @@ const savedFriends = localStorage.getItem("emre_board_friends");
   }, [messages]);
 
   async function fetchAllData() {
-    const { data: catData } = await supabase.from("kategoriler").select("*").order("order_index", { ascending: true });
-    if (catData) setCategories(catData as Category[]);
-    const { data: fileData } = await supabase.from("arsiv").select("*").order("order_index", { ascending: true });
-    if (fileData) setFiles(fileData as ArchiveItem[]);
-    const { data: logData } = await supabase.from("logs").select("*").order("id", { ascending: false });
-    if (logData) setLogs(logData as LogEntry[]);
     try {
-      const { data: profileData } = await supabase.from("profiles").select("user_name,is_god_mode,activity_visible");
-      if (profileData) setProfiles(profileData as Array<{ user_name: string; is_god_mode: boolean; activity_visible: boolean }>);
+      const { data: catData } = await supabase.from("kategoriler").select("*").order("order_index", { ascending: true });
+      if (catData) setCategories(catData as Category[]);
+      const { data: fileData } = await supabase.from("arsiv").select("*").order("order_index", { ascending: true });
+      if (fileData) setFiles(fileData as ArchiveItem[]);
+      const { data: logData } = await supabase.from("logs").select("*").order("id", { ascending: false });
+      if (logData) setLogs(logData as LogEntry[]);
+      try {
+        const { data: profileData } = await supabase.from("profiles").select("user_name,is_god_mode,activity_visible");
+        if (profileData) setProfiles(profileData as Array<{ user_name: string; is_god_mode: boolean; activity_visible: boolean }>);
+      } catch (error) {
+        // Ignore if the profiles table does not exist yet or if metadata is stored elsewhere.
+      }
+      fetchAvatars();
     } catch (error) {
-      // Ignore if the profiles table does not exist yet or if metadata is stored elsewhere.
+      console.error("Veri çekme hatası:", error);
     }
-    fetchAvatars();
   }
 
   async function fetchAvatars() {
@@ -365,7 +411,11 @@ const savedFriends = localStorage.getItem("emre_board_friends");
 
     const newFriends = [...friends, target];
     setFriends(newFriends);
-    localStorage.setItem("emre_board_friends", JSON.stringify(newFriends));
+    try {
+      localStorage.setItem("emre_board_friends", JSON.stringify(newFriends));
+    } catch (error) {
+      console.error("Arkadaşlar kaydetme hatası:", error);
+    }
     setSearchFriendName("");
     setShowAddFriendModal(false);
     alert(`${target} arkadaş olarak eklendi!`);
@@ -377,6 +427,20 @@ const savedFriends = localStorage.getItem("emre_board_friends");
     await supabase.from("logs").insert([{ title: file.title, image_url: file.image_url, user_name: currentUserName, file_id: file.id }]);
     fetchAllData();
     window.open(file.mega_url, "_blank");
+    
+    // Admin bildirimi gönder (kullanıcı admin değilse)
+    if (!isAdmin && currentUserName) {
+      fetch("/api/notify-admin", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          userName: currentUserName,
+          cardTitle: file.title
+        })
+      }).catch(err => console.error("Admin bildirimi hatası:", err));
+    }
   };
 
   const parseLinks = (text: string) => {
@@ -394,7 +458,11 @@ const savedFriends = localStorage.getItem("emre_board_friends");
   const saveCardComment = (card: ArchiveItem, comment: string) => {
     const updated = { ...cardComments, [card.id]: comment };
     setCardComments(updated);
-    localStorage.setItem("emre_board_card_comments", JSON.stringify(updated));
+    try {
+      localStorage.setItem("emre_board_card_comments", JSON.stringify(updated));
+    } catch (error) {
+      console.error("Yorumlar kaydetme hatası:", error);
+    }
   };
 
   const saveCardMegaUrl = async (card: ArchiveItem, megaUrlValue: string) => {
@@ -436,7 +504,11 @@ const savedFriends = localStorage.getItem("emre_board_friends");
       const { data: urlData } = supabase.storage.from("arsiv-dosyalari").getPublicUrl(fileName);
       const newProfiles = { ...userProfiles, [uName]: urlData.publicUrl };
       setUserProfiles(newProfiles);
-      localStorage.setItem("emre_board_profiles", JSON.stringify(newProfiles));
+      try {
+        localStorage.setItem("emre_board_profiles", JSON.stringify(newProfiles));
+      } catch (error) {
+        console.error("Profiller kaydetme hatası:", error);
+      }
     } catch (err: any) { alert(err.message); } finally { setLoading(false); }
   };
 
@@ -463,7 +535,7 @@ const savedFriends = localStorage.getItem("emre_board_friends");
 
   const deleteStatLogs = async (fileId: number | string) => {
     if (confirm("Bu kartın popülerlik verisini sıfırlamak istiyor musun? (Aktivite geçmişi silinmez)")) {
-      const { error } = await supabase.from("logs").update({ file_id: null }).eq("file_id", fileId);
+      const { error } = await supabase.from("logs").update({ file_id: 0 }).eq("file_id", fileId);
       if (!error) fetchAllData();
     }
   };
@@ -471,7 +543,7 @@ const savedFriends = localStorage.getItem("emre_board_friends");
   const resetAllStats = async () => {
     if (!isAdmin) return;
     if (confirm("En Popüler istatistiklerini tamamen sıfırlamak istiyor musun? (Aktivite geçmişi korunur)")) {
-      const { error } = await supabase.from("logs").update({ file_id: null }).neq("file_id", null);
+      const { error } = await supabase.from("logs").update({ file_id: 0 }).neq("file_id", null);
       if (error) return alert(error.message);
       fetchAllData();
     }
@@ -496,7 +568,11 @@ const savedFriends = localStorage.getItem("emre_board_friends");
     const newProfiles = { ...userProfiles };
     delete newProfiles[userName];
     setUserProfiles(newProfiles);
-    localStorage.setItem("user_profiles", JSON.stringify(newProfiles));
+    try {
+      localStorage.setItem("user_profiles", JSON.stringify(newProfiles));
+    } catch (error) {
+      console.error("Profiller silme hatası:", error);
+    }
     
     fetchAllData();
   };
@@ -592,7 +668,11 @@ const toggleAdminPower = async () => {
       }
       
       setUserProfiles(newProfiles);
-      localStorage.setItem("emre_board_profiles", JSON.stringify(newProfiles));
+      try {
+        localStorage.setItem("emre_board_profiles", JSON.stringify(newProfiles));
+      } catch (error) {
+        console.error("Profiller kaydetme hatası:", error);
+      }
       
       alert("Profil başarıyla güncellendi!");
       setShowProfileSettings(false);
@@ -1402,7 +1482,11 @@ const handleAuth = async (e: React.FormEvent) => {
                     onClick={() => {
                       const newSettings = { ...backgroundSettings, type: 'solid' as const };
                       setBackgroundSettings(newSettings);
-                      localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+                      try {
+        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları kaydetme hatası:", error);
+      }
                     }}
                     className={`p-4 rounded-2xl border font-black uppercase text-[10px] transition-all ${backgroundSettings.type === 'solid' ? 'bg-cyan-600 border-cyan-400 text-white' : 'bg-white/5 border-white/10 text-zinc-400 hover:bg-white/10'}`}
                   >
@@ -1412,7 +1496,11 @@ const handleAuth = async (e: React.FormEvent) => {
                     onClick={() => {
                       const newSettings = { ...backgroundSettings, type: 'gradient' as const };
                       setBackgroundSettings(newSettings);
-                      localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+                      try {
+        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları kaydetme hatası:", error);
+      }
                     }}
                     className={`p-4 rounded-2xl border font-black uppercase text-[10px] transition-all ${backgroundSettings.type === 'gradient' ? 'bg-cyan-600 border-cyan-400 text-white' : 'bg-white/5 border-white/10 text-zinc-400 hover:bg-white/10'}`}
                   >
@@ -1422,7 +1510,11 @@ const handleAuth = async (e: React.FormEvent) => {
                     onClick={() => {
                       const newSettings = { ...backgroundSettings, type: 'image' as const };
                       setBackgroundSettings(newSettings);
-                      localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+                      try {
+        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları kaydetme hatası:", error);
+      }
                     }}
                     className={`p-4 rounded-2xl border font-black uppercase text-[10px] transition-all ${backgroundSettings.type === 'image' ? 'bg-cyan-600 border-cyan-400 text-white' : 'bg-white/5 border-white/10 text-zinc-400 hover:bg-white/10'}`}
                   >
@@ -1442,7 +1534,11 @@ const handleAuth = async (e: React.FormEvent) => {
                       onChange={(e) => {
                         const newSettings = { ...backgroundSettings, solidColor: e.target.value };
                         setBackgroundSettings(newSettings);
-                        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+                        try {
+        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları kaydetme hatası:", error);
+      }
                       }}
                       className="w-16 h-16 rounded-2xl border-2 border-white/10 cursor-pointer bg-transparent"
                     />
@@ -1452,7 +1548,11 @@ const handleAuth = async (e: React.FormEvent) => {
                       onChange={(e) => {
                         const newSettings = { ...backgroundSettings, solidColor: e.target.value };
                         setBackgroundSettings(newSettings);
-                        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+                        try {
+        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları kaydetme hatası:", error);
+      }
                       }}
                       placeholder="#050505"
                       className="flex-1 bg-black/40 border border-white/10 p-4 rounded-xl text-xs font-bold outline-none focus:border-cyan-600 uppercase"
@@ -1466,7 +1566,11 @@ const handleAuth = async (e: React.FormEvent) => {
                         onClick={() => {
                           const newSettings = { ...backgroundSettings, solidColor: color };
                           setBackgroundSettings(newSettings);
-                          localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+                          try {
+        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları kaydetme hatası:", error);
+      }
                         }}
                         className="w-10 h-10 rounded-xl border-2 border-white/10 hover:border-cyan-500 transition-all"
                         style={{ backgroundColor: color }}
@@ -1509,7 +1613,11 @@ const handleAuth = async (e: React.FormEvent) => {
                           onChange={(e) => {
                             const newSettings = { ...backgroundSettings, gradientStart: e.target.value };
                             setBackgroundSettings(newSettings);
-                            localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+                            try {
+        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları kaydetme hatası:", error);
+      }
                           }}
                           className="w-12 h-12 rounded-xl border-2 border-white/10 cursor-pointer bg-transparent"
                         />
@@ -1519,7 +1627,11 @@ const handleAuth = async (e: React.FormEvent) => {
                           onChange={(e) => {
                             const newSettings = { ...backgroundSettings, gradientStart: e.target.value };
                             setBackgroundSettings(newSettings);
-                            localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+                            try {
+        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları kaydetme hatası:", error);
+      }
                           }}
                           className="flex-1 bg-black/40 border border-white/10 p-3 rounded-xl text-[10px] font-bold outline-none focus:border-cyan-600 uppercase"
                         />
@@ -1534,7 +1646,11 @@ const handleAuth = async (e: React.FormEvent) => {
                           onChange={(e) => {
                             const newSettings = { ...backgroundSettings, gradientEnd: e.target.value };
                             setBackgroundSettings(newSettings);
-                            localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+                            try {
+        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları kaydetme hatası:", error);
+      }
                           }}
                           className="w-12 h-12 rounded-xl border-2 border-white/10 cursor-pointer bg-transparent"
                         />
@@ -1544,7 +1660,11 @@ const handleAuth = async (e: React.FormEvent) => {
                           onChange={(e) => {
                             const newSettings = { ...backgroundSettings, gradientEnd: e.target.value };
                             setBackgroundSettings(newSettings);
-                            localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+                            try {
+        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları kaydetme hatası:", error);
+      }
                           }}
                           className="flex-1 bg-black/40 border border-white/10 p-3 rounded-xl text-[10px] font-bold outline-none focus:border-cyan-600 uppercase"
                         />
@@ -1559,7 +1679,11 @@ const handleAuth = async (e: React.FormEvent) => {
                       onChange={(e) => {
                         const newSettings = { ...backgroundSettings, gradientDirection: e.target.value };
                         setBackgroundSettings(newSettings);
-                        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+                        try {
+        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları kaydetme hatası:", error);
+      }
                       }}
                       className="w-full bg-black/40 border border-white/10 p-3 rounded-xl text-xs font-bold outline-none focus:border-cyan-600 text-white"
                     >
@@ -1592,7 +1716,11 @@ const handleAuth = async (e: React.FormEvent) => {
                     onChange={(e) => {
                       const newSettings = { ...backgroundSettings, imageUrl: e.target.value };
                       setBackgroundSettings(newSettings);
-                      localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+                      try {
+        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları kaydetme hatası:", error);
+      }
                     }}
                     placeholder="https://example.com/image.jpg"
                     className="w-full bg-black/40 border border-white/10 p-4 rounded-xl text-xs font-bold outline-none focus:border-cyan-600"
@@ -1612,7 +1740,11 @@ const handleAuth = async (e: React.FormEvent) => {
                       onChange={(e) => {
                         const newSettings = { ...backgroundSettings, blur: parseInt(e.target.value) };
                         setBackgroundSettings(newSettings);
-                        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+                        try {
+        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları kaydetme hatası:", error);
+      }
                       }}
                       className="w-full h-2 bg-zinc-800 rounded-full appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:bg-cyan-500 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:cursor-pointer"
                     />
@@ -1632,7 +1764,11 @@ const handleAuth = async (e: React.FormEvent) => {
                       onChange={(e) => {
                         const newSettings = { ...backgroundSettings, opacity: parseInt(e.target.value) };
                         setBackgroundSettings(newSettings);
-                        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+                        try {
+        localStorage.setItem("emre_board_bg_settings", JSON.stringify(newSettings));
+      } catch (error) {
+        console.error("Arka plan ayarları kaydetme hatası:", error);
+      }
                       }}
                       className="w-full h-2 bg-zinc-800 rounded-full appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:bg-cyan-500 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:cursor-pointer"
                     />

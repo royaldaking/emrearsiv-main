@@ -2,17 +2,35 @@
   "name": "emre-archive-project",
   "version": "0.1.0",
   "private": true,
+  "main": "main.js",
   "type": "module",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "electron": "electron .",
+    "dist": "next build && electron-builder"
+  },
+  "build": {
+    "appId": "com.emrearsiv.app",
+    "productName": "EmreArsiv",
+    "files": [
+      "out/**/*",
+      "main.js"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": "nsis"
+    }
   },
   "dependencies": {
     "@capacitor/android": "^8.3.4",
     "@capacitor/cli": "^8.3.4",
     "@capacitor/core": "^8.3.4",
+    "@capacitor/push-notifications": "^8.1.1",
     "@hookform/resolvers": "^3.9.0",
     "@radix-ui/react-accordion": "^1.2.0",
     "@radix-ui/react-alert-dialog": "^1.1.0",
@@ -76,6 +94,8 @@
   "devDependencies": {
     "@types/node": "^22",
     "@types/react": "19.2.14",
-    "@types/react-dom": "19.2.3"
+    "@types/react-dom": "19.2.3",
+    "electron": "^42.3.0",
+    "electron-builder": "^26.8.1"
   }
 }

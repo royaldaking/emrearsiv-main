@@ -1,0 +1,12 @@
+directories:
+  output: dist
+  buildResources: build
+appId: com.emrearsiv.app
+productName: EmreArsiv
+files:
+  - filter:
+      - out/**/*
+      - main.js
+win:
+  target: nsis
+electronVersion: 42.3.0
